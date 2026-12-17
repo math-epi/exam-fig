@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>把圖送回考卷排版工作台</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;background:#F4F6F9;color:#1A2233;font:15px/1.7 "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+div{max-width:460px;background:#fff;border-radius:12px;padding:20px 24px}
+b{display:block;font-size:17px;margin-bottom:6px}
+</style>
+</head>
+<body>
+<div id="card" hidden></div>
+<script>
+// © math.epi
+// 轉接頁：放在工作台（/exam-layout/）範圍之外，安裝成 App 的工作台就不會攔走這個分頁。
+// 網址：/exam-fig/#fig=…（正式版）、/exam-fig/?s=1#fig=…（測試站）。
+// 同網域用 BroadcastChannel 把圖交給開著的工作台，收到回覆就自己關掉；沒有人收才轉到工作台。
+(async()=>{
+  const staging=/[?&]s=1(&|$)/.test(location.search);
+  const home=staging?'/exam-layout/staging/':'/exam-layout/';   // 只有這兩個固定目的地
+  const m=/^#fig=([A-Za-z0-9_-]+)$/.exec(location.hash);
+  if(!m){location.replace(home);return;}
+  const forward=()=>location.replace(home+'#fig='+m[1]);   // replace 不增加歷史紀錄，工作台仍可自己關閉
+  let text;
+  try{
+    const bin=atob(m[1].replace(/-/g,'+').replace(/_/g,'/'));
+    const u8=Uint8Array.from(bin,c=>c.charCodeAt(0));
+    text=await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+  }catch(e){forward();return;}
+  if(!('BroadcastChannel' in window)){forward();return;}
+  const ch=new BroadcastChannel(staging?'exam-layout-fig-staging':'exam-layout-fig');
+  const id=Math.random().toString(36).slice(2);
+  const handed=await new Promise(res=>{
+    const t=setTimeout(()=>res(false),900);
+    ch.onmessage=e=>{if(e.data&&e.data.type==='fig-ack'&&e.data.id===id){clearTimeout(t);res(true);}};
+    ch.postMessage({type:'fig',id,text});
+  });
+  ch.close();
+  if(!handed){forward();return;}
+  history.replaceState(null,'',location.pathname+location.search);
+  window.close();
+  setTimeout(()=>{
+    if(window.closed)return;
+    const c=document.getElementById('card');
+    c.innerHTML='<b>✓ 圖已加進原本的考卷分頁</b>請回到原本的「考卷排版工作台」分頁，在「⚙ 設定」→「圖庫」就能看到。這個分頁是轉送用的，瀏覽器不讓它自動關閉，請直接關掉。';
+    c.hidden=false;
+  },500);
+})();
+</script>
+</body>
+</html>
